@@ -328,6 +328,9 @@
                                                 <include name="*.so"/>
                                                 <include name="*.dll"/>
                                                 <include name="*.dylib"/>
+                                                <!-- Optional media codecs, one per system ffmpeg/libav version: unused by
+                                                     the app, and they would make the .deb depend on one ffmpeg version -->
+                                                <exclude name="libavplugin*"/>
                                             </patternset>
                                         </unzip>
 
