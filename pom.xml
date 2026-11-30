@@ -289,6 +289,35 @@
                                         <property name="app.version" value="${parsedVersion.majorVersion}.${parsedVersion.minorVersion}.${parsedVersion.incrementalVersion}"/>
                                         <echo level="info" message="dist: ${app.name} ${app.version} for ${os.name} (${os.arch}), installer: ${installer.type} (${dist.installer})"/>
 
+                                        <!-- Linux installer tools: fail now with the fix, not after the jlink/app-image steps -->
+                                        <property environment="env"/>
+                                        <condition property="dist.missing.tool" value="fakeroot">
+                                            <and>
+                                                <isset property="os.linux"/>
+                                                <istrue value="${dist.installer}"/>
+                                                <equals arg1="${installer.type}" arg2="deb"/>
+                                                <not><available file="fakeroot" filepath="${env.PATH}"/></not>
+                                            </and>
+                                        </condition>
+                                        <condition property="dist.missing.tool" value="dpkg-deb">
+                                            <and>
+                                                <isset property="os.linux"/>
+                                                <istrue value="${dist.installer}"/>
+                                                <equals arg1="${installer.type}" arg2="deb"/>
+                                                <not><available file="dpkg-deb" filepath="${env.PATH}"/></not>
+                                            </and>
+                                        </condition>
+                                        <condition property="dist.missing.tool" value="rpmbuild">
+                                            <and>
+                                                <isset property="os.linux"/>
+                                                <istrue value="${dist.installer}"/>
+                                                <equals arg1="${installer.type}" arg2="rpm"/>
+                                                <not><available file="rpmbuild" filepath="${env.PATH}"/></not>
+                                            </and>
+                                        </condition>
+                                        <fail if="dist.missing.tool"
+                                              message="dist: '${dist.missing.tool}' is needed to build the .${installer.type} installer but is not on the PATH. Install it (Debian/Ubuntu packages: fakeroot, dpkg for dpkg-deb, rpm for rpmbuild, e.g. sudo apt install fakeroot) or build the app-image only with -Ddist.installer=false."/>
+
                                         <delete dir="${dist.work}/javafx"/>
                                         <delete dir="${dist.work}/content"/>
                                         <delete dir="${dist.work}/runtime"/>
