@@ -185,4 +185,244 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!--
+            Native self-contained executable (jpackage), JavaFX bundled: mvn -Pdist clean verify
+            Builds only for the OS the build runs on, into target/dist/:
+              Linux   -> app-image chrono-task-ai/ + .deb (-Ddist.linux.type=rpm for an .rpm)
+              Windows -> app-image "Chrono Task AI/" (Chrono Task AI.exe) + .exe installer (needs WiX Toolset)
+              macOS   -> "Chrono Task AI.app" + .dmg (unsigned)
+            -Ddist.installer=false builds the app-image only.
+            Runtime = jlink of the JDK modules below + the JavaFX modules of the platform-specific Maven jars;
+            their native libraries are moved out of the jars into the runtime (lib/, bin/ on Windows).
+            The app jars cannot be linked (automatic modules: pty4j, flexmark…): they go to app/mods and are
+            launched from the module path, like mvn javafx:run.
+        -->
+        <profile>
+            <id>dist</id>
+            <properties>
+                <!-- JDK modules: output of jdeps (command in README, "Build a native executable")
+                     + service providers / optional ones (locales, charsets, crypto, JNDI, SQL types, Unsafe) -->
+                <dist.jdk.modules>java.base,java.desktop,java.logging,java.net.http,java.scripting,jdk.xml.dom,java.naming,java.sql,jdk.unsupported,jdk.localedata,jdk.charsets,jdk.crypto.ec</dist.jdk.modules>
+                <dist.javafx.modules>javafx.controls,javafx.fxml,javafx.web</dist.javafx.modules>
+                <dist.installer>true</dist.installer>
+                <dist.linux.type>deb</dist.linux.type>
+                <dist.vendor>Chrono Task AI</dist.vendor>
+                <dist.description>Daily tasks, time tracking and notes</dist.description>
+                <!-- Fixed: lets a newer Windows installer upgrade the installed version in place -->
+                <dist.win.upgrade.uuid>23a318ab-0688-4847-8255-22da42133040</dist.win.upgrade.uuid>
+                <dist.work>${project.build.directory}/dist-work</dist.work>
+                <dist.output>${project.build.directory}/dist</dist.output>
+            </properties>
+            <build>
+                <plugins>
+                    <!-- jpackage needs a numeric version: 1.0-SNAPSHOT -> 1.0.0 -->
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <version>3.6.0</version>
+                        <executions>
+                            <execution>
+                                <id>dist-parse-version</id>
+                                <goals>
+                                    <goal>parse-version</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-dependency-plugin</artifactId>
+                        <version>3.8.1</version>
+                        <executions>
+                            <execution>
+                                <id>dist-copy-dependencies</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>copy-dependencies</goal>
+                                </goals>
+                                <configuration>
+                                    <includeScope>runtime</includeScope>
+                                    <outputDirectory>${dist.work}/deps</outputDirectory>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                        <version>3.1.0</version>
+                        <executions>
+                            <execution>
+                                <id>dist-jpackage</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>run</goal>
+                                </goals>
+                                <configuration>
+                                    <target xmlns:if="ant:if">
+                                        <!-- Build platform -->
+                                        <condition property="os.windows"><os family="windows"/></condition>
+                                        <condition property="os.mac"><os family="mac"/></condition>
+                                        <condition property="os.linux">
+                                            <and><os family="unix"/><not><os family="mac"/></not></and>
+                                        </condition>
+                                        <fail message="dist: unsupported build OS ${os.name}">
+                                            <condition>
+                                                <not><or><isset property="os.windows"/><isset property="os.mac"/><isset property="os.linux"/></or></not>
+                                            </condition>
+                                        </fail>
+                                        <condition property="app.name" value="chrono-task-ai" else="Chrono Task AI">
+                                            <isset property="os.linux"/>
+                                        </condition>
+                                        <condition property="app.image" value="${dist.output}/${app.name}.app" else="${dist.output}/${app.name}">
+                                            <isset property="os.mac"/>
+                                        </condition>
+                                        <condition property="installer.type" value="exe"><isset property="os.windows"/></condition>
+                                        <condition property="installer.type" value="dmg"><isset property="os.mac"/></condition>
+                                        <property name="installer.type" value="${dist.linux.type}"/>
+                                        <condition property="natives.dir" value="bin" else="lib"><isset property="os.windows"/></condition>
+                                        <condition property="app.icon" value="${basedir}/src/packaging/windows/chrono-task-ai.ico"><isset property="os.windows"/></condition>
+                                        <condition property="app.icon" value="${basedir}/src/packaging/macos/chrono-task-ai.icns"><isset property="os.mac"/></condition>
+                                        <property name="app.icon" value="${basedir}/src/main/resources/com/chrono/task/icons/app-icon-512.png"/>
+                                        <property name="app.version" value="${parsedVersion.majorVersion}.${parsedVersion.minorVersion}.${parsedVersion.incrementalVersion}"/>
+                                        <echo level="info" message="dist: ${app.name} ${app.version} for ${os.name} (${os.arch}), installer: ${installer.type} (${dist.installer})"/>
+
+                                        <delete dir="${dist.work}/javafx"/>
+                                        <delete dir="${dist.work}/content"/>
+                                        <delete dir="${dist.work}/runtime"/>
+                                        <delete dir="${dist.work}/resources"/>
+                                        <delete dir="${dist.output}"/>
+
+                                        <!-- JavaFX: the platform-specific jars only (the classifier-less ones are empty) -->
+                                        <copy todir="${dist.work}/javafx">
+                                            <fileset dir="${dist.work}/deps" includes="javafx-*.jar,jdk-jsobject-*.jar"
+                                                     excludes="*-${javafx.version}.jar"/>
+                                        </copy>
+                                        <!-- Application: project jar + every other dependency, on the launcher module path -->
+                                        <copy todir="${dist.work}/content/app/mods">
+                                            <fileset dir="${dist.work}/deps" excludes="javafx-*.jar,jdk-jsobject-*.jar"/>
+                                            <fileset file="${project.build.directory}/${project.build.finalName}.jar"/>
+                                        </copy>
+                                        <delete dir="${dist.work}/deps"/>
+
+                                        <exec executable="${java.home}/bin/jlink" failonerror="true">
+                                            <arg value="--module-path"/>
+                                            <arg path="${dist.work}/javafx"/>
+                                            <arg value="--add-modules"/>
+                                            <arg value="${dist.jdk.modules},${dist.javafx.modules}"/>
+                                            <!-- JavaFX natives are resources of the Maven jars: moved to the runtime below -->
+                                            <arg value="--exclude-resources=glob:**.so,glob:**.dll,glob:**.dylib"/>
+                                            <arg value="--strip-debug"/>
+                                            <arg value="--no-header-files"/>
+                                            <arg value="--no-man-pages"/>
+                                            <arg value="--compress=zip-6"/>
+                                            <arg value="--output"/>
+                                            <arg path="${dist.work}/runtime"/>
+                                        </exec>
+                                        <!-- Natives next to the JDK ones: JavaFX loads them from there (no extraction to ~/.openjfx/cache) -->
+                                        <unzip dest="${dist.work}/runtime/${natives.dir}">
+                                            <fileset dir="${dist.work}/javafx" includes="*.jar"/>
+                                            <patternset>
+                                                <include name="*.so"/>
+                                                <include name="*.dll"/>
+                                                <include name="*.dylib"/>
+                                            </patternset>
+                                        </unzip>
+
+                                        <exec executable="${java.home}/bin/jpackage" failonerror="true">
+                                            <arg value="--type"/>
+                                            <arg value="app-image"/>
+                                            <arg value="--dest"/>
+                                            <arg path="${dist.output}"/>
+                                            <arg value="--name"/>
+                                            <arg value="${app.name}"/>
+                                            <arg value="--app-version"/>
+                                            <arg value="${app.version}"/>
+                                            <arg value="--vendor"/>
+                                            <arg value="${dist.vendor}"/>
+                                            <arg value="--description"/>
+                                            <arg value="${dist.description}"/>
+                                            <arg value="--icon"/>
+                                            <arg path="${app.icon}"/>
+                                            <arg value="--runtime-image"/>
+                                            <arg path="${dist.work}/runtime"/>
+                                            <!-- module-path: to find the main module. app-content "app" lands on the launcher's
+                                                 $APPDIR on every OS: jars in $APPDIR/mods = the launcher module path
+                                                 (an input dir would also put every jar on the class path) -->
+                                            <arg value="--module-path"/>
+                                            <arg path="${dist.work}/content/app/mods"/>
+                                            <arg value="--app-content"/>
+                                            <arg path="${dist.work}/content/app"/>
+                                            <arg value="--module"/>
+                                            <arg value="com.chrono.task/com.chrono.task.ChronoApp"/>
+                                            <!-- Same JVM options as javafx:run -->
+                                            <arg value="--java-options"/>
+                                            <arg value="--enable-preview"/>
+                                            <arg value="--java-options"/>
+                                            <arg value="--enable-native-access=javafx.graphics,javafx.web,com.sun.jna"/>
+                                            <arg value="--mac-package-identifier" if:set="os.mac"/>
+                                            <arg value="com.chrono.task" if:set="os.mac"/>
+                                            <arg value="--mac-package-name" if:set="os.mac"/>
+                                            <arg value="Chrono Task AI" if:set="os.mac"/>
+                                        </exec>
+
+                                        <copy todir="${dist.work}/resources" if:set="os.linux">
+                                            <fileset dir="${basedir}/src/packaging/linux"/>
+                                        </copy>
+                                        <copy file="${basedir}/src/main/resources/com/chrono/task/icons/app-icon-512.png"
+                                              tofile="${dist.work}/resources/chrono-task-ai.png" if:set="os.linux"/>
+                                        <exec executable="${java.home}/bin/jpackage" failonerror="true" if:true="${dist.installer}">
+                                            <arg value="--type"/>
+                                            <arg value="${installer.type}"/>
+                                            <arg value="--dest"/>
+                                            <arg path="${dist.output}"/>
+                                            <arg value="--app-image"/>
+                                            <arg path="${app.image}"/>
+                                            <arg value="--name"/>
+                                            <arg value="${app.name}"/>
+                                            <arg value="--app-version"/>
+                                            <arg value="${app.version}"/>
+                                            <arg value="--vendor"/>
+                                            <arg value="${dist.vendor}"/>
+                                            <arg value="--description"/>
+                                            <arg value="${dist.description}"/>
+                                            <arg value="--about-url"/>
+                                            <arg value="https://github.com/yp44/chrono-task-ai"/>
+                                            <!-- Linux: menu entry with StartupWMClass (GNOME icon), see src/packaging/linux -->
+                                            <arg value="--resource-dir" if:set="os.linux"/>
+                                            <arg path="${dist.work}/resources" if:set="os.linux"/>
+                                            <arg value="--linux-package-name" if:set="os.linux"/>
+                                            <arg value="chrono-task-ai" if:set="os.linux"/>
+                                            <arg value="--linux-shortcut" if:set="os.linux"/>
+                                            <arg value="--linux-menu-group" if:set="os.linux"/>
+                                            <arg value="Office" if:set="os.linux"/>
+                                            <arg value="--linux-app-category" if:set="os.linux"/>
+                                            <arg value="utils" if:set="os.linux"/>
+                                            <!-- Windows: Start menu + optional desktop shortcut, per-user install allowed -->
+                                            <arg value="--win-menu" if:set="os.windows"/>
+                                            <arg value="--win-menu-group" if:set="os.windows"/>
+                                            <arg value="Chrono Task AI" if:set="os.windows"/>
+                                            <arg value="--win-shortcut" if:set="os.windows"/>
+                                            <arg value="--win-shortcut-prompt" if:set="os.windows"/>
+                                            <arg value="--win-dir-chooser" if:set="os.windows"/>
+                                            <arg value="--win-per-user-install" if:set="os.windows"/>
+                                            <arg value="--win-upgrade-uuid" if:set="os.windows"/>
+                                            <arg value="${dist.win.upgrade.uuid}" if:set="os.windows"/>
+                                            <arg value="--mac-package-identifier" if:set="os.mac"/>
+                                            <arg value="com.chrono.task" if:set="os.mac"/>
+                                            <arg value="--mac-package-name" if:set="os.mac"/>
+                                            <arg value="Chrono Task AI" if:set="os.mac"/>
+                                        </exec>
+                                        <echo level="info" message="dist: output in ${dist.output}"/>
+                                    </target>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

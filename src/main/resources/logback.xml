@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
+    <!-- Log directory: absolute, so a packaged app launched from a menu (CWD = / or the read-only install dir)
+         can write its logs. Override with -Dchronotaskai.log.dir=... -->
+    <property name="LOG_DIR" value="${chronotaskai.log.dir:-${user.home}/.chrono-task-ai/logs}" />
+
     <!-- Console appender -->
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
@@ -9,9 +13,9 @@
 
     <!-- File appender -->
     <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <file>logs/chrono-task.log</file>
+        <file>${LOG_DIR}/chrono-task.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>logs/chrono-task.%d{yyyy-MM-dd}.log</fileNamePattern>
+            <fileNamePattern>${LOG_DIR}/chrono-task.%d{yyyy-MM-dd}.log</fileNamePattern>
             <maxHistory>30</maxHistory>
         </rollingPolicy>
         <encoder>

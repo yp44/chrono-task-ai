@@ -106,7 +106,7 @@ This project follows a clean **MVC (Model-View-Controller)** architecture built 
 
 ## Requirements
 
-*   JDK 25
+*   JDK 27 (preview features enabled)
 *   Maven 3.8+
 *   Git (Optional, for backup features)
 
@@ -119,3 +119,52 @@ mvn clean verify
 # Start Application
 mvn javafx:run
 ```
+
+Logs are written to the console and to `~/.chrono-task-ai/logs/chrono-task.log` (override with `-Dchronotaskai.log.dir=...`).
+
+## Build a Native Executable
+
+`jpackage` builds a self-contained application with a bundled Java runtime **including JavaFX**: end users need no JDK, no JavaFX and no Maven.
+
+```bash
+mvn -Pdist clean verify
+```
+
+Binaries are only built with the `dist` profile, and only **for the OS the build runs on** (jpackage does not cross-build). Output in `target/dist/`:
+
+| Build OS | App-image (runs without install) | Installer |
+|---|---|---|
+| Linux | `chrono-task-ai/` (launcher `bin/chrono-task-ai`) | `chrono-task-ai_<version>_<arch>.deb` (menu entry, installed in `/opt/chrono-task-ai`) |
+| Windows | `Chrono Task AI/` (launcher `Chrono Task AI.exe`) | `Chrono Task AI-<version>.exe` (Start menu, optional desktop shortcut, per-user install possible) |
+| macOS | `Chrono Task AI.app` | `Chrono Task AI-<version>.dmg` (unsigned: Gatekeeper asks for confirmation) |
+
+Options:
+*   `-Ddist.installer=false`: app-image only (no installer tools needed).
+*   `-Ddist.linux.type=rpm`: build an `.rpm` instead of a `.deb` (needs `rpmbuild`).
+*   `-DskipTests`: as usual.
+
+Prerequisites besides JDK 27 + Maven (installers only):
+*   **Linux**: `fakeroot` and `dpkg-deb` for the `.deb` (`sudo apt install fakeroot`).
+*   **Windows**: [WiX Toolset](https://wixtoolset.org/) on the `PATH` (v3, or v4+/v5 with the `WixToolset.UI.wixext` and `WixToolset.Util.wixext` extensions).
+*   **macOS**: Xcode command line tools.
+
+How it works (`dist` profile in `pom.xml`):
+1. `jlink` builds a runtime with the needed JDK modules and the JavaFX modules taken from the platform-specific Maven jars of the build OS; the JavaFX native libraries are moved out of those jars into the runtime.
+2. The application jar and the other dependencies go to the launcher module path (`app/mods`), as with `mvn javafx:run` (several dependencies are automatic modules, which `jlink` cannot link).
+3. `jpackage` builds the app-image (launcher with `--enable-preview` and `--enable-native-access`), then the installer from it.
+
+The application version is the pom version without `-SNAPSHOT` (`1.0-SNAPSHOT` -> `1.0.0`). Settings and data stay in the user's home directory (`~/.chrono-task-ai.settings.json`, `~/.chrono-task-ai/`), shared with the `mvn javafx:run` version. `git` (backup feature) is not bundled: it must be on the `PATH`.
+
+To run a packaged app on a throwaway settings file, pass the property with `JAVA_TOOL_OPTIONS` (the native launcher ignores `JDK_JAVA_OPTIONS`):
+
+```bash
+JAVA_TOOL_OPTIONS=-Dchronotaskai.settings.file=/tmp/x.json target/dist/chrono-task-ai/bin/chrono-task-ai
+```
+
+The JDK module list (`dist.jdk.modules` in the pom) comes from `jdeps`, plus service providers and optional modules (locales, charsets, crypto…). To recompute it after a dependency change (`<javafx>` = directory of the platform JavaFX jars, `<app>` = directory of the other runtime jars + the project jar):
+
+```bash
+jdeps --print-module-deps --ignore-missing-deps --multi-release 27 --module-path <javafx>:<app> --add-modules ALL-MODULE-PATH
+```
+
+The Windows (`.ico`) and macOS (`.icns`) icons in `src/packaging/` are generated from the app PNGs: `python3 tools/make_icons.py`.

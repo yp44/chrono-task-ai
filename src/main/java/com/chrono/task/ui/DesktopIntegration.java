@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -16,12 +17,18 @@ import java.util.stream.Collectors;
  * icon of the {@code .desktop} file whose {@code StartupWMClass} matches the window class, else a generic icon.
  * So on GNOME the app registers itself: icon + desktop entry in {@code ~/.local/share}, refreshed at each start
  * (the entry also works as a launcher, with the exact command line of the running JVM).
+ * <p>
+ * Packaged with jpackage (system property {@code jpackage.app-path} = native launcher): installed from the
+ * {@code .deb}/{@code .rpm} the package already ships the desktop entry, so nothing is registered; a bare
+ * app-image registers its native launcher.
  */
 @Slf4j
 public final class DesktopIntegration {
 
     static final String WM_CLASS = "com.chrono.task.ChronoApp";
     private static final String FILE_NAME = "chrono-task-ai";
+    /** Install dir of the Linux native packages (jpackage default {@code /opt/<package name>}). */
+    static final Path PACKAGE_INSTALL_DIR = Path.of("/opt", FILE_NAME);
 
     private DesktopIntegration() {
     }
@@ -33,6 +40,14 @@ public final class DesktopIntegration {
                 || System.getProperty("chronotaskai.settings.file") != null)
             return;
         try {
+            String appPath = System.getProperty("jpackage.app-path");
+            // Not ProcessHandle.Info: it drops the arguments when the command line exceeds 4 KB (long module path)
+            List<String> jvmCommandLine = appPath != null ? List.of()
+                    : List.of(new String(Files.readAllBytes(Path.of("/proc/self/cmdline"))).split("\0"));
+            Optional<List<String>> command = launchCommand(appPath, jvmCommandLine, System.getProperty("java.home"));
+            if (command.isEmpty())
+                return;
+
             String xdgDataHome = System.getenv("XDG_DATA_HOME");
             Path dataHome = xdgDataHome != null && !xdgDataHome.isBlank()
                     ? Path.of(xdgDataHome)
@@ -46,15 +61,9 @@ public final class DesktopIntegration {
                 Files.copy(in, icon, StandardCopyOption.REPLACE_EXISTING);
             }
 
-            // Not ProcessHandle.Info: it drops the arguments when the command line exceeds 4 KB (long module path)
-            List<String> command = new ArrayList<>(
-                    List.of(new String(Files.readAllBytes(Path.of("/proc/self/cmdline"))).split("\0")));
-            if (command.isEmpty())
-                return;
-            // argv[0] may be a bare "java": launchers do not have the shell PATH (sdkman)
-            command.set(0, Path.of(System.getProperty("java.home"), "bin", "java").toString());
-
-            String entry = buildDesktopEntry(command, System.getProperty("user.dir"), icon.toString());
+            // A packaged app does not depend on its working directory (logs and data are under the home directory)
+            String workDir = System.getProperty(appPath != null ? "user.home" : "user.dir");
+            String entry = buildDesktopEntry(command.get(), workDir, icon.toString());
             Path desktopFile = dataHome.resolve("applications").resolve(FILE_NAME + ".desktop");
             if (Files.exists(desktopFile) && Files.readString(desktopFile).equals(entry))
                 return;
@@ -64,6 +73,28 @@ public final class DesktopIntegration {
         } catch (IOException | RuntimeException e) {
             log.warn("Could not register the desktop entry: {}", e.getMessage());
         }
+    }
+
+    /**
+     * Command line of the desktop entry, or empty when no entry must be written.
+     *
+     * @param appPath        jpackage native launcher ({@code jpackage.app-path}), {@code null} when not packaged
+     * @param jvmCommandLine command line of the running JVM (used when not packaged)
+     * @param javaHome       {@code java.home} of the running JVM
+     */
+    static Optional<List<String>> launchCommand(String appPath, List<String> jvmCommandLine, String javaHome) {
+        if (appPath != null) {
+            // Installed from the native package, which ships its own desktop entry: no duplicate menu entry
+            if (Path.of(appPath).toAbsolutePath().normalize().startsWith(PACKAGE_INSTALL_DIR))
+                return Optional.empty();
+            return Optional.of(List.of(appPath));
+        }
+        if (jvmCommandLine.isEmpty() || jvmCommandLine.getFirst().isEmpty())
+            return Optional.empty();
+        List<String> command = new ArrayList<>(jvmCommandLine);
+        // argv[0] may be a bare "java": launchers do not have the shell PATH (sdkman)
+        command.set(0, Path.of(javaHome, "bin", "java").toString());
+        return Optional.of(command);
     }
 
     static String buildDesktopEntry(List<String> command, String workDir, String iconPath) {
