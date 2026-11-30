@@ -314,7 +314,9 @@
                                             <arg value="${dist.jdk.modules},${dist.javafx.modules}"/>
                                             <!-- JavaFX natives are resources of the Maven jars: moved to the runtime below -->
                                             <arg value="--exclude-resources=glob:**.so,glob:**.dll,glob:**.dylib"/>
-                                            <arg value="--strip-debug"/>
+                                            <!-- Not the strip-debug option: on Linux it also strips native symbols with
+                                                 objcopy (binutils), which may not be installed -->
+                                            <arg value="--strip-java-debug-attributes"/>
                                             <arg value="--no-header-files"/>
                                             <arg value="--no-man-pages"/>
                                             <arg value="--compress=zip-6"/>
