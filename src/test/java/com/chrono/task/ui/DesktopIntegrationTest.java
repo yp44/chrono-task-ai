@@ -1,6 +1,8 @@
 package com.chrono.task.ui;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +34,7 @@ class DesktopIntegrationTest {
     }
 
     @Test
+    @EnabledOnOs(OS.LINUX) // Linux paths; DesktopIntegration only acts on Linux
     void notPackagedUsesTheJvmCommandLineWithAbsoluteJava() {
         assertEquals(Optional.of(List.of("/opt/jdk/bin/java", "-m", "com.chrono.task/com.chrono.task.ChronoApp")),
                 DesktopIntegration.launchCommand(null,
@@ -39,12 +42,14 @@ class DesktopIntegrationTest {
     }
 
     @Test
+    @EnabledOnOs(OS.LINUX) // Linux paths; DesktopIntegration only acts on Linux
     void notPackagedWithoutCommandLineRegistersNothing() {
         assertEquals(Optional.empty(), DesktopIntegration.launchCommand(null, List.of(), "/opt/jdk"));
         assertEquals(Optional.empty(), DesktopIntegration.launchCommand(null, List.of(""), "/opt/jdk"));
     }
 
     @Test
+    @EnabledOnOs(OS.LINUX) // Linux paths; DesktopIntegration only acts on Linux
     void appImageRegistersItsNativeLauncher() {
         assertEquals(Optional.of(List.of("/home/me/apps/chrono-task-ai/bin/chrono-task-ai")),
                 DesktopIntegration.launchCommand("/home/me/apps/chrono-task-ai/bin/chrono-task-ai",
@@ -52,6 +57,7 @@ class DesktopIntegrationTest {
     }
 
     @Test
+    @EnabledOnOs(OS.LINUX) // Linux paths; DesktopIntegration only acts on Linux
     void installedPackageRegistersNothing() {
         assertEquals(Optional.empty(), DesktopIntegration.launchCommand("/opt/chrono-task-ai/bin/chrono-task-ai",
                 List.of(), "/opt/chrono-task-ai/lib/runtime"));
