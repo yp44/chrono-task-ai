@@ -2,7 +2,8 @@
 """Build the jpackage icons for Windows (.ico) and macOS (.icns) from the rendered app PNGs.
 
 Usage: python3 tools/make_icons.py [icons_dir] [packaging_dir]
-  icons_dir      default src/main/resources/com/chrono/task/icons (app-icon-<size>.png, see CLAUDE.md to re-render)
+  icons_dir      default src/main/resources/com/chrono/task/icons (app-icon-<size>.png, 16 to 1024 px,
+                 see CLAUDE.md to re-render)
   packaging_dir  default src/packaging
 
 Writes <packaging_dir>/windows/chrono-task-ai.ico and <packaging_dir>/macos/chrono-task-ai.icns.
@@ -19,7 +20,7 @@ ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
 ICNS_TYPES = [
     (b"icp4", 16), (b"icp5", 32), (b"icp6", 64),
     (b"ic07", 128), (b"ic08", 256), (b"ic09", 512),
-    (b"ic11", 32), (b"ic12", 64), (b"ic13", 256), (b"ic14", 512),
+    (b"ic11", 32), (b"ic12", 64), (b"ic13", 256), (b"ic14", 512), (b"ic10", 1024),
 ]
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
