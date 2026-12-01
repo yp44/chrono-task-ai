@@ -7,6 +7,13 @@
     <artifactId>chrono-task-ai</artifactId>
     <version>1.0-SNAPSHOT</version>
 
+    <licenses>
+        <license>
+            <name>GNU General Public License v3.0</name>
+            <url>https://www.gnu.org/licenses/gpl-3.0.txt</url>
+        </license>
+    </licenses>
+
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>27</maven.compiler.release>
@@ -186,14 +193,15 @@
         </plugins>
     </build>
 
+
     <profiles>
         <!--
             Native self-contained executable (jpackage), JavaFX bundled: mvn -Pdist clean verify
-            Builds only for the OS the build runs on, into target/dist/:
+            Builds only for the OS and CPU architecture the build runs on, into target/dist/:
               Linux   -> app-image chrono-task-ai/ + .deb (-Ddist.linux.type=rpm for an .rpm)
               Windows -> app-image "Chrono Task AI/" (Chrono Task AI.exe) + .exe installer (needs WiX Toolset)
               macOS   -> "Chrono Task AI.app" + .dmg (unsigned)
-            -Ddist.installer=false builds the app-image only.
+            -Ddist.installer=false builds the app-image only. See README, "Build a Native Executable".
             Runtime = jlink of the JDK modules below + the JavaFX modules of the platform-specific Maven jars;
             their native libraries are moved out of the jars into the runtime (lib/, bin/ on Windows).
             The app jars cannot be linked (automatic modules: pty4j, flexmark…): they go to app/mods and are
@@ -202,18 +210,30 @@
         <profile>
             <id>dist</id>
             <properties>
-                <!-- JDK modules: output of jdeps (command in README, "Build a native executable")
-                     + service providers / optional ones (locales, charsets, crypto, JNDI, SQL types, Unsafe) -->
-                <dist.jdk.modules>java.base,java.desktop,java.logging,java.net.http,java.scripting,jdk.xml.dom,java.naming,java.sql,jdk.unsupported,jdk.localedata,jdk.charsets,jdk.crypto.ec</dist.jdk.modules>
+                <!-- JDK modules: output of jdeps (checked by the build, see the jdeps step)
+                     + service providers / optional ones (locales, charsets, JNDI, SQL types, Unsafe) -->
+                <dist.jdk.modules>java.base,java.desktop,java.logging,java.net.http,java.scripting,jdk.xml.dom,java.naming,java.sql,jdk.unsupported,jdk.localedata,jdk.charsets</dist.jdk.modules>
                 <dist.javafx.modules>javafx.controls,javafx.fxml,javafx.web</dist.javafx.modules>
                 <dist.installer>true</dist.installer>
                 <dist.linux.type>deb</dist.linux.type>
+                <!-- Parent dir of the Linux package install (jpackage adds the package name): the app is in
+                     /opt/chrono-task-ai, which DesktopIntegration.PACKAGE_INSTALL_DIR must match -->
+                <dist.linux.install.dir>/opt</dist.linux.install.dir>
+                <dist.linux.maintainer>yvespiel@gmail.com</dist.linux.maintainer>
+                <!-- dist.linux.release (Debian revision / RPM release) is NOT declared here: the Ant target
+                     sets it to a UTC timestamp; -Ddist.linux.release=… overrides it -->
                 <dist.vendor>Chrono Task AI</dist.vendor>
                 <dist.description>Daily tasks, time tracking and notes</dist.description>
+                <dist.copyright>Copyright (C) Chrono Task AI contributors. Licensed under the GNU GPL v3.0.</dist.copyright>
                 <!-- Fixed: lets a newer Windows installer upgrade the installed version in place -->
                 <dist.win.upgrade.uuid>23a318ab-0688-4847-8255-22da42133040</dist.win.upgrade.uuid>
+                <!-- Third-party notices of the JavaFX natives (WebKit, ICU, GStreamer…): the Maven jars have none,
+                     they are taken from the legal/ folder of the JavaFX SDK of the same version, downloaded once
+                     (cached in the local Maven repository). -Ddist.javafx.legal=false skips it (offline builds) -->
+                <dist.javafx.legal>true</dist.javafx.legal>
                 <dist.work>${project.build.directory}/dist-work</dist.work>
                 <dist.output>${project.build.directory}/dist</dist.output>
+                <dist.cache>${settings.localRepository}/.cache/chrono-task-ai</dist.cache>
             </properties>
             <build>
                 <plugins>
@@ -249,6 +269,26 @@
                             </execution>
                         </executions>
                     </plugin>
+                    <!-- THIRD-PARTY.txt: licenses of every bundled dependency, shipped in the app dir -->
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>license-maven-plugin</artifactId>
+                        <version>2.10.0</version>
+                        <executions>
+                            <execution>
+                                <id>dist-third-party</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>add-third-party</goal>
+                                </goals>
+                                <configuration>
+                                    <includedScopes>compile,runtime</includedScopes>
+                                    <outputDirectory>${dist.work}/legal</outputDirectory>
+                                    <thirdPartyFilename>THIRD-PARTY.txt</thirdPartyFilename>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-antrun-plugin</artifactId>
@@ -261,7 +301,7 @@
                                     <goal>run</goal>
                                 </goals>
                                 <configuration>
-                                    <target xmlns:if="ant:if">
+                                    <target xmlns:if="ant:if" xmlns:unless="ant:unless">
                                         <!-- Build platform -->
                                         <condition property="os.windows"><os family="windows"/></condition>
                                         <condition property="os.mac"><os family="mac"/></condition>
@@ -273,21 +313,62 @@
                                                 <not><or><isset property="os.windows"/><isset property="os.mac"/><isset property="os.linux"/></or></not>
                                             </condition>
                                         </fail>
+                                        <!-- CPU, named like JNA/pty4j (x86-64, aarch64) -->
+                                        <condition property="cpu" value="x86-64">
+                                            <or><os arch="amd64"/><os arch="x86_64"/></or>
+                                        </condition>
+                                        <condition property="cpu" value="aarch64">
+                                            <or><os arch="aarch64"/><os arch="arm64"/></or>
+                                        </condition>
+                                        <fail unless="cpu" message="dist: unsupported CPU architecture ${os.arch}"/>
                                         <condition property="app.name" value="chrono-task-ai" else="Chrono Task AI">
                                             <isset property="os.linux"/>
                                         </condition>
                                         <condition property="app.image" value="${dist.output}/${app.name}.app" else="${dist.output}/${app.name}">
                                             <isset property="os.mac"/>
                                         </condition>
+                                        <!-- Launcher config file (its $APPDIR): lib/app (Linux), app (Windows), Contents/app (macOS) -->
+                                        <condition property="app.cfg" value="${app.image}/lib/app/${app.name}.cfg"><isset property="os.linux"/></condition>
+                                        <condition property="app.cfg" value="${app.image}/Contents/app/${app.name}.cfg"><isset property="os.mac"/></condition>
+                                        <property name="app.cfg" value="${app.image}/app/${app.name}.cfg"/>
                                         <condition property="installer.type" value="exe"><isset property="os.windows"/></condition>
                                         <condition property="installer.type" value="dmg"><isset property="os.mac"/></condition>
                                         <property name="installer.type" value="${dist.linux.type}"/>
+                                        <condition property="installer.deb"><equals arg1="${installer.type}" arg2="deb"/></condition>
                                         <condition property="natives.dir" value="bin" else="lib"><isset property="os.windows"/></condition>
                                         <condition property="app.icon" value="${basedir}/src/packaging/windows/chrono-task-ai.ico"><isset property="os.windows"/></condition>
                                         <condition property="app.icon" value="${basedir}/src/packaging/macos/chrono-task-ai.icns"><isset property="os.mac"/></condition>
                                         <property name="app.icon" value="${basedir}/src/main/resources/com/chrono/task/icons/app-icon-512.png"/>
+                                        <!-- JNA (com/sun/jna/<dir>/) and pty4j (resources/com/pty4j/native/<dir>/) native dirs -->
+                                        <condition property="jna.native.dir" value="linux-${cpu}"><isset property="os.linux"/></condition>
+                                        <condition property="jna.native.dir" value="darwin-${cpu}"><isset property="os.mac"/></condition>
+                                        <property name="jna.native.dir" value="win32-${cpu}"/>
+                                        <condition property="pty4j.native.dir" value="linux/${cpu}"><isset property="os.linux"/></condition>
+                                        <condition property="pty4j.native.dir" value="darwin"><isset property="os.mac"/></condition>
+                                        <property name="pty4j.native.dir" value="win/${cpu}"/>
+                                        <!-- JavaFX SDK platform name (legal notices) -->
+                                        <condition property="javafx.sdk.platform" value="x64" else="aarch64"><equals arg1="${cpu}" arg2="x86-64"/></condition>
+                                        <condition property="javafx.sdk.os" value="linux"><isset property="os.linux"/></condition>
+                                        <condition property="javafx.sdk.os" value="osx"><isset property="os.mac"/></condition>
+                                        <property name="javafx.sdk.os" value="windows"/>
+                                        <property name="javafx.sdk.zip" value="openjfx-${javafx.version}_${javafx.sdk.os}-${javafx.sdk.platform}_bin-sdk.zip"/>
+                                        <property name="dist.javafx.sdk.url" value="https://download2.gluonhq.com/openjfx/${javafx.version}/${javafx.sdk.zip}"/>
+
                                         <property name="app.version" value="${parsedVersion.majorVersion}.${parsedVersion.minorVersion}.${parsedVersion.incrementalVersion}"/>
-                                        <echo level="info" message="dist: ${app.name} ${app.version} for ${os.name} (${os.arch}), installer: ${installer.type} (${dist.installer})"/>
+                                        <!-- macOS refuses a version whose first component is 0 -->
+                                        <fail message="dist: macOS needs a version >= 1.0.0 (pom version ${project.version})">
+                                            <condition>
+                                                <and><isset property="os.mac"/><equals arg1="${parsedVersion.majorVersion}" arg2="0"/></and>
+                                            </condition>
+                                        </fail>
+                                        <!-- Linux build number (Debian revision / RPM release): UTC timestamp, so that each build
+                                             upgrades the previous one with the same pom version. Ant properties are immutable:
+                                             a -Ddist.linux.release=… given to Maven wins -->
+                                        <tstamp><format property="dist.linux.release" pattern="yyyyMMddHHmm" timezone="UTC"/></tstamp>
+                                        <condition property="app.full.version" value="${app.version}-${dist.linux.release}" else="${app.version}">
+                                            <isset property="os.linux"/>
+                                        </condition>
+                                        <echo level="info" message="dist: ${app.name} ${app.full.version} for ${os.name} (${os.arch}), installer: ${installer.type} (${dist.installer})"/>
 
                                         <!-- Linux installer tools: fail now with the fix, not after the jlink/app-image steps -->
                                         <property environment="env"/>
@@ -321,6 +402,7 @@
                                         <delete dir="${dist.work}/javafx"/>
                                         <delete dir="${dist.work}/content"/>
                                         <delete dir="${dist.work}/runtime"/>
+                                        <delete dir="${dist.work}/natives"/>
                                         <delete dir="${dist.work}/resources"/>
                                         <delete dir="${dist.output}"/>
 
@@ -335,6 +417,45 @@
                                             <fileset file="${project.build.directory}/${project.build.finalName}.jar"/>
                                         </copy>
                                         <delete dir="${dist.work}/deps"/>
+                                        <!-- Licenses in the app dir ($APPDIR): the app's own + the bundled dependencies' -->
+                                        <copy file="${basedir}/LICENSE" todir="${dist.work}/content/app"/>
+                                        <copy file="${dist.work}/legal/THIRD-PARTY.txt" todir="${dist.work}/content/app"/>
+
+                                        <!-- JDK modules check: every module jdeps finds must be in dist.jdk.modules -->
+                                        <exec executable="${java.home}/bin/jdeps" failonerror="true" outputproperty="jdeps.modules" errorproperty="jdeps.errors">
+                                            <arg value="--print-module-deps"/>
+                                            <arg value="--ignore-missing-deps"/>
+                                            <arg value="--multi-release"/>
+                                            <arg value="${maven.compiler.release}"/>
+                                            <arg value="--module-path"/>
+                                            <arg path="${dist.work}/javafx${path.separator}${dist.work}/content/app/mods"/>
+                                            <arg value="--add-modules"/>
+                                            <arg value="ALL-MODULE-PATH"/>
+                                        </exec>
+                                        <loadresource property="jdk.modules.regex">
+                                            <string value="${dist.jdk.modules}"/>
+                                            <filterchain>
+                                                <tokenfilter>
+                                                    <replacestring from="." to="\."/>
+                                                    <replacestring from="," to="|"/>
+                                                </tokenfilter>
+                                            </filterchain>
+                                        </loadresource>
+                                        <!-- Not set when every module is listed (empty content) -->
+                                        <loadresource property="jdeps.missing.modules">
+                                            <string value="${jdeps.modules}"/>
+                                            <filterchain>
+                                                <tokenfilter><replacestring from="," to="${line.separator}"/></tokenfilter>
+                                                <linecontainsregexp negate="true">
+                                                    <regexp pattern="^\s*(${jdk.modules.regex})?\s*$"/>
+                                                </linecontainsregexp>
+                                                <trim/>
+                                                <suffixlines suffix=" "/>
+                                                <striplinebreaks/>
+                                            </filterchain>
+                                        </loadresource>
+                                        <fail if="jdeps.missing.modules"
+                                              message="dist: JDK modules needed by the app (jdeps) but missing from dist.jdk.modules in the pom: ${jdeps.missing.modules}"/>
 
                                         <exec executable="${java.home}/bin/jlink" failonerror="true">
                                             <arg value="--module-path"/>
@@ -344,16 +465,28 @@
                                             <!-- JavaFX natives are resources of the Maven jars: moved to the runtime below -->
                                             <arg value="--exclude-resources=glob:**.so,glob:**.dll,glob:**.dylib"/>
                                             <!-- Not the strip-debug option: on Linux it also strips native symbols with
-                                                 objcopy (binutils), which may not be installed -->
+                                                 objcopy (binutils), which may not be installed. Side effect: JDK/JavaFX frames
+                                                 of stack traces show "Unknown Source" (no line numbers) -->
                                             <arg value="--strip-java-debug-attributes"/>
                                             <arg value="--no-header-files"/>
                                             <arg value="--no-man-pages"/>
+                                            <!-- zip-6: runtime 92 MB instead of 148 MB, startup +12 ms (measured) -->
                                             <arg value="--compress=zip-6"/>
+                                            <!-- Class data sharing archive: startup about -27 % (needs bin/java) -->
+                                            <arg value="--generate-cds-archive"/>
                                             <arg value="--output"/>
                                             <arg path="${dist.work}/runtime"/>
                                         </exec>
-                                        <!-- Natives next to the JDK ones: JavaFX loads them from there (no extraction to ~/.openjfx/cache) -->
-                                        <unzip dest="${dist.work}/runtime/${natives.dir}">
+                                        <!-- Only classes.jsa is used with the default JVM options; keytool is not needed
+                                             (bin/java is kept: CDS, smoke test below) -->
+                                        <delete>
+                                            <fileset dir="${dist.work}/runtime" includes="**/server/*_nocoops*,**/server/*_nocoh*,bin/keytool*"/>
+                                        </delete>
+
+                                        <!-- JavaFX natives next to the JDK ones: JavaFX loads them from there (no extraction to
+                                             ~/.openjfx/cache). Libraries the runtime already has (Windows: msvcp140, vcruntime140,
+                                             ucrtbase, api-ms-win-*) are kept: only the missing ones are added -->
+                                        <unzip dest="${dist.work}/natives">
                                             <fileset dir="${dist.work}/javafx" includes="*.jar"/>
                                             <patternset>
                                                 <include name="*.so"/>
@@ -364,6 +497,79 @@
                                                 <exclude name="libavplugin*"/>
                                             </patternset>
                                         </unzip>
+                                        <pathconvert property="natives.kept" pathsep=", ">
+                                            <fileset dir="${dist.work}/natives">
+                                                <present present="both" targetdir="${dist.work}/runtime/${natives.dir}"/>
+                                            </fileset>
+                                            <flattenmapper/>
+                                        </pathconvert>
+                                        <echo level="info" message="dist: JavaFX natives already in the runtime, runtime copy kept: ${natives.kept}"
+                                              unless:blank="${natives.kept}"/>
+                                        <copy todir="${dist.work}/runtime/${natives.dir}">
+                                            <fileset dir="${dist.work}/natives">
+                                                <present present="srconly" targetdir="${dist.work}/runtime/${natives.dir}"/>
+                                            </fileset>
+                                        </copy>
+
+                                        <!-- JavaFX third-party notices (see dist.javafx.legal) -->
+                                        <available property="javafx.sdk.cached" file="${dist.cache}/${javafx.sdk.zip}"/>
+                                        <sequential if:true="${dist.javafx.legal}" unless:set="javafx.sdk.cached">
+                                            <echo level="info" message="dist: downloading ${dist.javafx.sdk.url} once for the JavaFX legal notices (-Ddist.javafx.legal=false to skip, -Ddist.javafx.sdk.url=... to change)"/>
+                                            <mkdir dir="${dist.cache}"/>
+                                            <get src="${dist.javafx.sdk.url}" dest="${dist.cache}/${javafx.sdk.zip}.part" quiet="true"/>
+                                            <move file="${dist.cache}/${javafx.sdk.zip}.part" tofile="${dist.cache}/${javafx.sdk.zip}"/>
+                                        </sequential>
+                                        <unzip src="${dist.cache}/${javafx.sdk.zip}" dest="${dist.work}/runtime/legal" if:true="${dist.javafx.legal}">
+                                            <patternset><include name="*/legal/**"/></patternset>
+                                            <cutdirsmapper dirs="2"/>
+                                        </unzip>
+                                        <fail message="dist: no legal notices found in ${dist.cache}/${javafx.sdk.zip}">
+                                            <condition>
+                                                <and>
+                                                    <istrue value="${dist.javafx.legal}"/>
+                                                    <not><available file="${dist.work}/runtime/legal/javafx.web" type="dir"/></not>
+                                                </and>
+                                            </condition>
+                                        </fail>
+
+                                        <!-- JNA and pty4j natives of this OS/CPU in the app dir, loaded from there: otherwise both
+                                             extract them at each start (~/.cache/JNA, $TMPDIR/pty4j-*), which fails on a noexec
+                                             /tmp, runs executables from %TEMP% on Windows and escapes macOS signing -->
+                                        <unzip dest="${dist.work}/content/app/native">
+                                            <fileset dir="${dist.work}/content/app/mods" includes="jna-*.jar" excludes="jna-platform-*.jar"/>
+                                            <patternset><include name="com/sun/jna/${jna.native.dir}/*"/></patternset>
+                                            <flattenmapper/>
+                                        </unzip>
+                                        <unzip dest="${dist.work}/content/app/native/pty4j">
+                                            <fileset dir="${dist.work}/content/app/mods" includes="pty4j-*.jar"/>
+                                            <patternset><include name="resources/com/pty4j/native/${pty4j.native.dir}/**"/></patternset>
+                                            <cutdirsmapper dirs="4"/>
+                                        </unzip>
+                                        <chmod perm="755" type="file" if:set="os.mac">
+                                            <fileset dir="${dist.work}/content/app/native/pty4j" includes="**/*helper*"/>
+                                        </chmod>
+                                        <fail message="dist: JNA or pty4j natives not found for ${jna.native.dir} / ${pty4j.native.dir}">
+                                            <condition>
+                                                <or>
+                                                    <resourcecount when="equal" count="0">
+                                                        <fileset dir="${dist.work}/content/app/native" includes="*jnidispatch*"/>
+                                                    </resourcecount>
+                                                    <resourcecount when="equal" count="0">
+                                                        <fileset dir="${dist.work}/content/app/native/pty4j/${pty4j.native.dir}"/>
+                                                    </resourcecount>
+                                                </or>
+                                            </condition>
+                                        </fail>
+
+                                        <!-- Smoke test: resolve the module graph against the bundled runtime, without a window -->
+                                        <exec executable="${dist.work}/runtime/bin/java" failonerror="true">
+                                            <arg value="--enable-preview"/>
+                                            <arg value="--module-path"/>
+                                            <arg path="${dist.work}/content/app/mods"/>
+                                            <arg value="--dry-run"/>
+                                            <arg value="-m"/>
+                                            <arg value="com.chrono.task/com.chrono.task.ChronoApp"/>
+                                        </exec>
 
                                         <exec executable="${java.home}/bin/jpackage" failonerror="true">
                                             <arg value="--type"/>
@@ -378,13 +584,16 @@
                                             <arg value="${dist.vendor}"/>
                                             <arg value="--description"/>
                                             <arg value="${dist.description}"/>
+                                            <arg value="--copyright"/>
+                                            <arg value="${dist.copyright}"/>
                                             <arg value="--icon"/>
                                             <arg path="${app.icon}"/>
                                             <arg value="--runtime-image"/>
                                             <arg path="${dist.work}/runtime"/>
                                             <!-- module-path: to find the main module. app-content "app" lands on the launcher's
                                                  $APPDIR on every OS: jars in $APPDIR/mods = the launcher module path
-                                                 (an input dir would also put every jar on the class path) -->
+                                                 (an input dir would also put every jar on the class path).
+                                                 Undocumented jpackage layout: checked right after this step -->
                                             <arg value="--module-path"/>
                                             <arg path="${dist.work}/content/app/mods"/>
                                             <arg value="--app-content"/>
@@ -396,11 +605,31 @@
                                             <arg value="--enable-preview"/>
                                             <arg value="--java-options"/>
                                             <arg value="--enable-native-access=javafx.graphics,javafx.web,com.sun.jna"/>
+                                            <!-- Natives from the app dir, no extraction (see above) -->
+                                            <arg value="--java-options"/>
+                                            <arg value="-Djna.boot.library.path=$APPDIR/native"/>
+                                            <arg value="--java-options"/>
+                                            <arg value="-Djna.nounpack=true"/>
+                                            <arg value="--java-options"/>
+                                            <arg value="-Dpty4j.preferred.native.folder=$APPDIR/native/pty4j"/>
                                             <arg value="--mac-package-identifier" if:set="os.mac"/>
                                             <arg value="com.chrono.task" if:set="os.mac"/>
                                             <arg value="--mac-package-name" if:set="os.mac"/>
                                             <arg value="Chrono Task AI" if:set="os.mac"/>
                                         </exec>
+                                        <!-- The launcher must use $APPDIR/mods as module path and the jars must be there -->
+                                        <dirname property="app.cfg.dir" file="${app.cfg}"/>
+                                        <fail message="dist: the launcher config ${app.cfg} does not have the module path $APPDIR/mods (jpackage layout changed?)">
+                                            <condition>
+                                                <not>
+                                                    <and>
+                                                        <available file="${app.cfg}"/>
+                                                        <resourcecontains resource="${app.cfg}" substring="$APPDIR/mods"/>
+                                                        <available file="${app.cfg.dir}/mods/${project.build.finalName}.jar"/>
+                                                    </and>
+                                                </not>
+                                            </condition>
+                                        </fail>
 
                                         <copy todir="${dist.work}/resources" if:set="os.linux">
                                             <fileset dir="${basedir}/src/packaging/linux"/>
@@ -422,6 +651,10 @@
                                             <arg value="${dist.vendor}"/>
                                             <arg value="--description"/>
                                             <arg value="${dist.description}"/>
+                                            <arg value="--copyright"/>
+                                            <arg value="${dist.copyright}"/>
+                                            <arg value="--license-file"/>
+                                            <arg path="${basedir}/LICENSE"/>
                                             <arg value="--about-url"/>
                                             <arg value="https://github.com/yp44/chrono-task-ai"/>
                                             <!-- Linux: menu entry with StartupWMClass (GNOME icon), see src/packaging/linux -->
@@ -429,11 +662,15 @@
                                             <arg path="${dist.work}/resources" if:set="os.linux"/>
                                             <arg value="--linux-package-name" if:set="os.linux"/>
                                             <arg value="chrono-task-ai" if:set="os.linux"/>
+                                            <arg value="--install-dir" if:set="os.linux"/>
+                                            <arg value="${dist.linux.install.dir}" if:set="os.linux"/>
+                                            <arg value="--linux-app-release" if:set="os.linux"/>
+                                            <arg value="${dist.linux.release}" if:set="os.linux"/>
                                             <arg value="--linux-shortcut" if:set="os.linux"/>
-                                            <arg value="--linux-menu-group" if:set="os.linux"/>
-                                            <arg value="Office" if:set="os.linux"/>
                                             <arg value="--linux-app-category" if:set="os.linux"/>
                                             <arg value="utils" if:set="os.linux"/>
+                                            <arg value="--linux-deb-maintainer" if:set="installer.deb"/>
+                                            <arg value="${dist.linux.maintainer}" if:set="installer.deb"/>
                                             <!-- Windows: Start menu + optional desktop shortcut, per-user install allowed -->
                                             <arg value="--win-menu" if:set="os.windows"/>
                                             <arg value="--win-menu-group" if:set="os.windows"/>

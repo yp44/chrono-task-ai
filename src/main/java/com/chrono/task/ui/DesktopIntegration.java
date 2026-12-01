@@ -27,7 +27,7 @@ public final class DesktopIntegration {
 
     static final String WM_CLASS = "com.chrono.task.ChronoApp";
     private static final String FILE_NAME = "chrono-task-ai";
-    /** Install dir of the Linux native packages (jpackage default {@code /opt/<package name>}). */
+    /** Install dir of the Linux native packages: {@code dist.linux.install.dir} of the pom + package name. */
     static final Path PACKAGE_INSTALL_DIR = Path.of("/opt", FILE_NAME);
 
     private DesktopIntegration() {
