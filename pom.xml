@@ -9,8 +9,8 @@
 
     <licenses>
         <license>
-            <name>GNU General Public License v3.0</name>
-            <url>https://www.gnu.org/licenses/gpl-3.0.txt</url>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
         </license>
     </licenses>
 
@@ -224,7 +224,7 @@
                      sets it to a UTC timestamp; -Ddist.linux.release=… overrides it -->
                 <dist.vendor>Chrono Task AI</dist.vendor>
                 <dist.description>Daily tasks, time tracking and notes</dist.description>
-                <dist.copyright>Copyright (C) Chrono Task AI contributors. Licensed under the GNU GPL v3.0.</dist.copyright>
+                <dist.copyright>Copyright (C) Chrono Task AI contributors. Licensed under the Apache License 2.0.</dist.copyright>
                 <!-- Fixed: lets a newer Windows installer upgrade the installed version in place -->
                 <dist.win.upgrade.uuid>23a318ab-0688-4847-8255-22da42133040</dist.win.upgrade.uuid>
                 <!-- Third-party notices of the JavaFX natives (WebKit, ICU, GStreamer…): the Maven jars have none,
@@ -417,8 +417,10 @@
                                             <fileset file="${project.build.directory}/${project.build.finalName}.jar"/>
                                         </copy>
                                         <delete dir="${dist.work}/deps"/>
-                                        <!-- Licenses in the app dir ($APPDIR): the app's own + the bundled dependencies' -->
-                                        <copy file="${basedir}/LICENSE" todir="${dist.work}/content/app"/>
+                                        <!-- Licenses in the app dir ($APPDIR): the app's own (LICENSE, NOTICE) + the bundled dependencies' -->
+                                        <copy todir="${dist.work}/content/app">
+                                            <fileset dir="${basedir}" includes="LICENSE,NOTICE"/>
+                                        </copy>
                                         <copy file="${dist.work}/legal/THIRD-PARTY.txt" todir="${dist.work}/content/app"/>
 
                                         <!-- JDK modules check: every module jdeps finds must be in dist.jdk.modules -->

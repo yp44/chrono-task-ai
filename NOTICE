@@ -1,0 +1,18 @@
+Chrono Task AI
+Copyright (C) Chrono Task AI contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The binary distributions (app-image, installers) also contain third-party
+components, redistributed unmodified under their own licenses:
+- the Java runtime (OpenJDK) and JavaFX (OpenJFX): GPLv2 with the Classpath
+  Exception; notices in the runtime legal/ folder;
+- the libraries in the mods/ folder (and their native libraries in native/):
+  see THIRD-PARTY.txt for each library and its license.
+
+Source code of these components:
+- OpenJDK: https://openjdk.org/ (https://github.com/openjdk/jdk)
+- OpenJFX: https://openjdk.org/projects/openjfx/ (https://github.com/openjdk/jfx)
+- the libraries listed in THIRD-PARTY.txt: from their project page, or as
+  "-sources" artifacts on Maven Central (https://central.sonatype.com/),
+  e.g. pty4j (EPL-1.0): https://github.com/JetBrains/pty4j
