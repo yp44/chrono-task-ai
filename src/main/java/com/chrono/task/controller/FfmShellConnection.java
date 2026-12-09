@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -54,6 +56,15 @@ public final class FfmShellConnection implements TerminalConnection {
     public FfmShellConnection(ShellSpec spec, Executor blocking) {
         this.spec = Objects.requireNonNull(spec, "spec");
         this.blocking = Objects.requireNonNull(blocking, "blocking");
+    }
+
+    /**
+     * The executor to give to this class and to the TerminalFX session: daemon <b>platform</b> threads. The output pump
+     * spends its life inside a native read, which pins a virtual thread to its carrier; with one pump per tab, as many
+     * tabs as CPU cores would starve every other virtual thread (typing and new tabs would hang).
+     */
+    public static ExecutorService newExecutor() {
+        return Executors.newCachedThreadPool(Thread.ofPlatform().daemon().name("terminal-", 0).factory());
     }
 
     /** The running process, or null before {@link #open} (exposed for tests). */
@@ -134,8 +145,20 @@ public final class FfmShellConnection implements TerminalConnection {
             return;
         }
         OutputStream toShell = running.getOutputStream();
-        toShell.write(bytes);
-        toShell.flush();
+        try {
+            toShell.write(bytes);
+            toShell.flush();
+        } catch (IOException shellGone) {
+            // Keys typed while the shell is exiting: the PTY is already closed but the exit is not reported yet.
+            // Dropping them keeps a normal exit from being reported as a failure.
+            if (!isEnding(running)) {
+                throw shellGone;
+            }
+        }
+    }
+
+    private boolean isEnding(PtyProcess running) {
+        return closed.get() || !running.isAlive() || drained.getCount() == 0;
     }
 
     @Override

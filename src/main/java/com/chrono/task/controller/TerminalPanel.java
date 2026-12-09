@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -43,7 +42,7 @@ public class TerminalPanel extends BorderPane {
     private final Settings settings;
     private final Runnable onHide;
     private final TabPane tabPane = new TabPane();
-    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ExecutorService executor = FfmShellConnection.newExecutor();
     private int tabCounter = 0;
 
     public TerminalPanel(Settings settings, Runnable onHide) {

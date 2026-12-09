@@ -4,6 +4,7 @@ import com.kodedu.terminalfx.TerminalConnection;
 import com.kodedu.terminalfx.TerminalExit;
 import com.kodedu.terminalfx.TerminalSize;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -18,7 +19,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -34,7 +35,7 @@ class FfmShellConnectionTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
-    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ExecutorService executor = FfmShellConnection.newExecutor();
     private final RecordingWiring wiring = new RecordingWiring();
     private FfmShellConnection connection;
     private int commandCounter;
@@ -78,6 +79,56 @@ class FfmShellConnectionTest {
         assertEquals(new TerminalExit.Finished(7), exit);
         // Reported once the output was drained: the last line printed before "exit" is there.
         assertTrue(wiring.text().contains("bye42"), wiring.text());
+    }
+
+    @Test
+    void testKeysTypedAfterTheShellExitedAreDropped(@TempDir Path dir) throws Exception {
+        connection = new FfmShellConnection(new ShellSpec(new String[]{"/bin/sh"}, dir, null, null), executor);
+        connection.open(wiring);
+
+        send("exit 0");
+        assertEquals(new TerminalExit.Finished(0), wiring.ended.get(TIMEOUT.toSeconds(), TimeUnit.SECONDS));
+
+        // The PTY is closed: without the guard this throws, and TerminalSession reports a failure instead of the exit.
+        assertDoesNotThrow(() -> send("too late"));
+    }
+
+    @Test
+    void testExecutorRunsDaemonPlatformThreads() throws Exception {
+        Future<Thread> thread = executor.submit(Thread::currentThread);
+
+        Thread used = thread.get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+        assertFalse(used.isVirtual(), "a native read would pin a virtual thread's carrier");
+        assertTrue(used.isDaemon(), "must not keep the JVM alive");
+        assertTrue(used.getName().startsWith("terminal-"), used.getName());
+    }
+
+    @Test
+    @Disabled("pty4jffm 0.1.0: a blocked write holds the lock the reader needs (FdStreams), so a large paste deadlocks."
+            + " Enable once pty4jffm is fixed.")
+    void testLargePasteDoesNotDeadlock(@TempDir Path dir) throws Exception {
+        connection = new FfmShellConnection(new ShellSpec(new String[]{"/bin/cat"}, dir, null, null), executor);
+        connection.open(wiring);
+        String paste = ("x".repeat(70) + "\n").repeat(1000); // ~70 KB, larger than the PTY buffers
+
+        Future<?> pasting = executor.submit(() -> {
+            connection.send(paste.getBytes(StandardCharsets.UTF_8));
+            return null;
+        });
+
+        pasting.get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+    }
+
+    @Test
+    @Disabled("pty4jffm 0.1.0: posix_spawn does not close the JVM's file descriptors in the child."
+            + " Enable once pty4jffm is fixed.")
+    void testShellDoesNotInheritTheApplicationsFiles(@TempDir Path dir) throws Exception {
+        connection = new FfmShellConnection(new ShellSpec(new String[]{"/bin/sh", "-i"}, dir, null, null), executor);
+        connection.open(wiring);
+
+        String descriptors = run("ls -l /proc/$$/fd");
+
+        assertFalse(descriptors.contains(".jar") || descriptors.contains("lib/modules"), descriptors);
     }
 
     @Test
