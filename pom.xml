@@ -16,6 +16,7 @@
         <flexmark.version>0.64.8</flexmark.version>
         <junit.version>5.10.1</junit.version>
         <terminalfx.version>2.0.2</terminalfx.version>
+        <pty4jffm.version>0.1.0</pty4jffm.version>
         <atlantafx.version>3.0.0</atlantafx.version>
     </properties>
 
@@ -50,11 +51,19 @@
             <version>${javafx.version}</version>
         </dependency>
 
-        <!-- TerminalFX (embedded terminal, local shell via pty4j) -->
+        <!-- TerminalFX core (embedded terminal widget). Its terminalfx-local module (pty4j + JNA + natives) is not
+             used: the local shell is controller/FfmShellConnection, on pty4jffm below. -->
         <dependency>
             <groupId>com.kodedu.terminalfx</groupId>
-            <artifactId>terminalfx-local</artifactId>
+            <artifactId>terminalfx-core</artifactId>
             <version>${terminalfx.version}</version>
+        </dependency>
+
+        <!-- pty4jffm: pseudo-terminal through the Java FFM API (no JNA, no native file, nothing extracted) -->
+        <dependency>
+            <groupId>io.github.fxterm</groupId>
+            <artifactId>fxterm-pty4jffm</artifactId>
+            <version>${pty4jffm.version}</version>
         </dependency>
 
         <!-- AtlantaFX (modern CSS themes: Primer dark/light) -->
@@ -161,8 +170,8 @@
                     <mainClass>com.chrono.task.ChronoApp</mainClass>
                     <options>
                          <option>--enable-preview</option>
-                         <!-- JavaFX and JNA (terminal pty4j) load native libraries -->
-                         <option>--enable-native-access=javafx.graphics,javafx.web,com.sun.jna</option>
+                         <!-- JavaFX loads native libraries; pty4jffm (terminal) calls the OS through the FFM API -->
+                         <option>--enable-native-access=javafx.graphics,javafx.web,fxterm.pty4jffm</option>
                         <!--option>-Dchronotaskai.settings.file=C:/tmp/chronotaskai/.chrono-task-ai.settings.test.json</option-->
                     </options>
                 </configuration>
@@ -174,6 +183,7 @@
                 <configuration>
                     <argLine>
                         --enable-preview
+                        --enable-native-access=ALL-UNNAMED
                         -Dnet.bytebuddy.experimental=true
                         --add-reads com.chrono.task=org.junit.jupiter.api
                         --add-opens com.chrono.task/com.chrono.task.model=org.junit.platform.commons

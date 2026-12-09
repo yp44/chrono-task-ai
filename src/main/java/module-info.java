@@ -10,10 +10,8 @@ module com.chrono.task {
     requires flexmark;
     requires org.slf4j;
     requires com.kodedu.terminalfx;
-    requires com.kodedu.terminalfx.local;
-    // pty4j (automatic module) needs the Kotlin stdlib, which is a named module and so is not
-    // resolved unless a module requires it.
-    requires kotlin.stdlib;
+    // Pseudo-terminal of the embedded shell, through the FFM API (automatic module).
+    requires fxterm.pty4jffm;
     requires atlantafx.base;
 
     requires java.net.http;
