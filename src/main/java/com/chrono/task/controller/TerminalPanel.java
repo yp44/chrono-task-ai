@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -31,8 +30,6 @@ import com.kodedu.terminalfx.TerminalExit;
 import com.kodedu.terminalfx.TerminalLook;
 import com.kodedu.terminalfx.TerminalSession;
 import com.kodedu.terminalfx.TerminalView;
-import com.kodedu.terminalfx.local.LocalShell;
-import com.kodedu.terminalfx.local.LocalShellSpec;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -45,7 +42,7 @@ public class TerminalPanel extends BorderPane {
     private final Settings settings;
     private final Runnable onHide;
     private final TabPane tabPane = new TabPane();
-    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    private final ExecutorService executor = FfmShellConnection.newExecutor();
     private int tabCounter = 0;
 
     public TerminalPanel(Settings settings, Runnable onHide) {
@@ -127,8 +124,8 @@ public class TerminalPanel extends BorderPane {
         Tab tab = new Tab(shell != null ? shell.getName() : "Terminal " + (++tabCounter), view);
         view.onTitle(tab::setText);
 
-        LocalShellSpec spec = buildShellSpec(settings, shell);
-        TerminalSession session = new TerminalSession(view, new LocalShell(spec, executor), executor);
+        ShellSpec spec = buildShellSpec(settings, shell);
+        TerminalSession session = new TerminalSession(view, new FfmShellConnection(spec, executor), executor);
         tab.setUserData(session);
         tab.setOnClosed(_ -> session.close());
         session.onExit(exit -> {
@@ -226,8 +223,8 @@ public class TerminalPanel extends BorderPane {
     }
 
     /** Spec for {@code shell}, or for the system shell when {@code shell} is null; honours the start directory. */
-    static LocalShellSpec buildShellSpec(Settings settings, TerminalShell shell) {
-        LocalShellSpec spec = LocalShellSpec.defaultShell();
+    static ShellSpec buildShellSpec(Settings settings, TerminalShell shell) {
+        ShellSpec spec = ShellSpec.defaultShell();
         if (shell != null && shell.getCommand() != null && !shell.getCommand().isBlank()) {
             spec = spec.running(List.of(shell.getCommand().trim().split("\\s+")));
         }

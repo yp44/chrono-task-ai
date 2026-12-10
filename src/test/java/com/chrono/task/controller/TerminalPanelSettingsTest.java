@@ -3,7 +3,6 @@ package com.chrono.task.controller;
 import com.chrono.task.model.Settings;
 import com.chrono.task.model.TerminalShell;
 import com.kodedu.terminalfx.TerminalLook;
-import com.kodedu.terminalfx.local.LocalShellSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,10 +15,11 @@ class TerminalPanelSettingsTest {
 
     @Test
     void testDefaultShellSpec() {
-        LocalShellSpec spec = TerminalPanel.buildShellSpec(new Settings(), null);
+        ShellSpec spec = TerminalPanel.buildShellSpec(new Settings(), null);
 
-        assertArrayEquals(LocalShellSpec.defaultShell().command(), spec.command());
+        assertEquals(ShellSpec.defaultShell(), spec);
         assertEquals(Path.of(System.getProperty("user.home")), spec.directory());
+        assertEquals("xterm-256color", spec.term());
     }
 
     @Test
@@ -27,7 +27,7 @@ class TerminalPanelSettingsTest {
         Settings settings = new Settings();
         settings.setTerminalStartDirectory(dir.toString());
 
-        LocalShellSpec spec = TerminalPanel.buildShellSpec(settings, new TerminalShell("sh", "  /bin/sh   -l "));
+        ShellSpec spec = TerminalPanel.buildShellSpec(settings, new TerminalShell("sh", "  /bin/sh   -l "));
 
         assertArrayEquals(new String[]{"/bin/sh", "-l"}, spec.command());
         assertEquals(dir, spec.directory());
@@ -38,7 +38,7 @@ class TerminalPanelSettingsTest {
         Settings settings = new Settings();
         settings.setTerminalStartDirectory("/does/not/exist/chrono");
 
-        LocalShellSpec spec = TerminalPanel.buildShellSpec(settings, null);
+        ShellSpec spec = TerminalPanel.buildShellSpec(settings, null);
 
         assertEquals(Path.of(System.getProperty("user.home")), spec.directory());
     }
