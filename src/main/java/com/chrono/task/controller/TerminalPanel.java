@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 
 import javafx.application.Platform;
+import javafx.event.Event;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.geometry.Side;
@@ -134,7 +135,7 @@ public class TerminalPanel extends BorderPane {
         TerminalSession session = new TerminalSession(view, new FfmShellConnection(spec, executor), executor);
         tab.setUserData(session);
         tab.setOnClosed(_ -> session.close());
-        tab.setContextMenu(tabMenu(tab, header, session));
+        tab.setContextMenu(tabMenu(tab, header));
         session.onExit(exit -> {
             if (exit instanceof TerminalExit.Failed failed) {
                 log.error("Terminal failed: {}", Arrays.toString(spec.command()), failed.cause());
@@ -152,7 +153,7 @@ public class TerminalPanel extends BorderPane {
     }
 
     /** Right-click menu of a tab header: rename (as a double-click does), reset the name, close. */
-    private ContextMenu tabMenu(Tab tab, TerminalTabHeader header, TerminalSession session) {
+    private ContextMenu tabMenu(Tab tab, TerminalTabHeader header) {
         MenuItem rename = new MenuItem("Rename…");
         rename.setOnAction(_ -> {
             tabPane.getSelectionModel().select(tab);
@@ -161,14 +162,20 @@ public class TerminalPanel extends BorderPane {
         MenuItem resetName = new MenuItem("Reset name");
         resetName.setOnAction(_ -> header.resetName());
         MenuItem close = new MenuItem("Close");
-        close.setOnAction(_ -> {
-            // Removing a tab does not fire its onClosed handler (only the tab's ✕ does): end the shell here.
-            tabPane.getTabs().remove(tab);
-            session.close();
-        });
+        close.setOnAction(_ -> closeTab(tab));
         ContextMenu menu = new ContextMenu(rename, resetName, new SeparatorMenuItem(), close);
         menu.setOnShowing(_ -> resetName.setDisable(!header.isRenamed()));
         return menu;
+    }
+
+    /**
+     * Closes {@code tab} as its ✕ does ({@code TabPaneBehavior.closeTab}): removes it, then fires its onClosed
+     * handler, which ends the shell. Removing a tab alone does not fire it.
+     */
+    private void closeTab(Tab tab) {
+        if (tabPane.getTabs().remove(tab)) {
+            Event.fireEvent(tab, new Event(Tab.CLOSED_EVENT));
+        }
     }
 
     public void focusSelected() {

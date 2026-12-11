@@ -336,12 +336,9 @@
 
 /* ---------------------------------------------------------------- terminal panel */
 
-/* Inline editor of a terminal tab name: as compact as the tab header it replaces. */
+/* Inline editor of a terminal tab name: as compact as the tab header it replaces (AtlantaFX draws the focus ring). */
 .terminal-tab-title-editor {
     -fx-padding: 0 4 0 4;
-    -fx-background-radius: 3;
-    -fx-border-radius: 3;
-    -fx-border-color: -color-accent-emphasis;
 }
 
 /* ---------------------------------------------------------------- status bar */

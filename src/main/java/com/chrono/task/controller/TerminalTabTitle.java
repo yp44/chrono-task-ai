@@ -24,9 +24,16 @@ final class TerminalTabTitle {
         }
     }
 
-    /** Renames the tab. A blank name resets it to the automatic title. */
+    /**
+     * Renames the tab. A blank name resets it to the automatic title. The title already displayed changes nothing:
+     * confirming the editor untouched must not freeze the shell's current title as a custom name.
+     */
     void rename(String name) {
-        custom = name == null || name.isBlank() ? null : name.strip();
+        if (name == null || name.isBlank()) {
+            custom = null;
+        } else if (!name.strip().equals(displayed())) {
+            custom = name.strip();
+        }
     }
 
     void reset() {
