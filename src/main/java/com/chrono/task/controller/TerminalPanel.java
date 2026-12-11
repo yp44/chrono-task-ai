@@ -15,6 +15,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.input.Clipboard;
@@ -34,7 +35,8 @@ import com.kodedu.terminalfx.TerminalView;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Bottom panel holding several local shell terminals, one per tab (toggled with Ctrl+F12).
+ * Bottom panel holding several local shell terminals, one per tab (toggled with Ctrl+F12). A tab is renamed by a
+ * double-click on its header or from the header's context menu (see {@link TerminalTabHeader}).
  */
 @Slf4j
 public class TerminalPanel extends BorderPane {
@@ -121,13 +123,18 @@ public class TerminalPanel extends BorderPane {
             }
         });
 
-        Tab tab = new Tab(shell != null ? shell.getName() : "Terminal " + (++tabCounter), view);
-        view.onTitle(tab::setText);
+        // The header (tab graphic) shows the title: the shell's titles (onTitle, FX thread) unless the user renamed it.
+        TerminalTabHeader header = new TerminalTabHeader(
+                shell != null ? shell.getName() : "Terminal " + (++tabCounter), view::focusTerminal);
+        view.onTitle(header::setAutomaticTitle);
+        Tab tab = new Tab(null, view);
+        tab.setGraphic(header);
 
         ShellSpec spec = buildShellSpec(settings, shell);
         TerminalSession session = new TerminalSession(view, new FfmShellConnection(spec, executor), executor);
         tab.setUserData(session);
         tab.setOnClosed(_ -> session.close());
+        tab.setContextMenu(tabMenu(tab, header, session));
         session.onExit(exit -> {
             if (exit instanceof TerminalExit.Failed failed) {
                 log.error("Terminal failed: {}", Arrays.toString(spec.command()), failed.cause());
@@ -142,6 +149,26 @@ public class TerminalPanel extends BorderPane {
         tabPane.getTabs().add(tab);
         tabPane.getSelectionModel().select(tab);
         view.whenReady(() -> Platform.runLater(view::focusTerminal));
+    }
+
+    /** Right-click menu of a tab header: rename (as a double-click does), reset the name, close. */
+    private ContextMenu tabMenu(Tab tab, TerminalTabHeader header, TerminalSession session) {
+        MenuItem rename = new MenuItem("Rename…");
+        rename.setOnAction(_ -> {
+            tabPane.getSelectionModel().select(tab);
+            header.startEditing();
+        });
+        MenuItem resetName = new MenuItem("Reset name");
+        resetName.setOnAction(_ -> header.resetName());
+        MenuItem close = new MenuItem("Close");
+        close.setOnAction(_ -> {
+            // Removing a tab does not fire its onClosed handler (only the tab's ✕ does): end the shell here.
+            tabPane.getTabs().remove(tab);
+            session.close();
+        });
+        ContextMenu menu = new ContextMenu(rename, resetName, new SeparatorMenuItem(), close);
+        menu.setOnShowing(_ -> resetName.setDisable(!header.isRenamed()));
+        return menu;
     }
 
     public void focusSelected() {

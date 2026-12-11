@@ -50,6 +50,7 @@ Review your past work.
 ### 7. Integrated Terminal
 *   **Toggle**: Press **Ctrl+F12** to show or hide a terminal panel at the bottom of the window.
 *   **Tabs**: Click **"+"** to open more shells, each in its own tab. Closing a tab (or typing `exit`) ends its shell.
+*   **Rename a tab**: Double-click its name (or right-click > **Rename…**), type the new name and press **Enter** (**Escape** cancels). The name then stays, even when the shell changes its title. An empty name, or right-click > **Reset name**, goes back to the shell's title.
 *   **Persistent while hidden**: Hiding the panel keeps the shells running.
 *   **Settings**: Shell, start directory, theme, font, size, scrollback and copy/paste behaviour are in the **Settings** tab.
 *   **No native files**: The pseudo-terminal is created through the Java FFM API (pty4jffm): nothing is extracted to `~/.cache`, `$TMPDIR` or `%TEMP%`. On Windows it uses the system ConPTY, so it needs Windows 10 1809 or later.
