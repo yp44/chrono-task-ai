@@ -10,6 +10,7 @@ import javafx.geometry.Bounds;
 import javafx.geometry.Point2D;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
@@ -51,6 +52,8 @@ class TerminalTabHeaderUiTest {
 
     private static Robot robot;
     private Stage stage;
+    /** Holds the panel, as the main split pane does: removing it hides the panel (Ctrl+F12). */
+    private StackPane root;
     private TerminalPanel panel;
 
     @BeforeAll
@@ -70,7 +73,8 @@ class TerminalTabHeaderUiTest {
         settings.setTerminalShells(List.of(new TerminalShell("sh", "/bin/sh")));
         fx(() -> {
             panel = new TerminalPanel(settings, () -> {});
-            Scene scene = new Scene(panel, 800, 300);
+            root = new StackPane(panel);
+            Scene scene = new Scene(root, 800, 300);
             ThemeManager.apply(scene, ThemeManager.DARK);
             stage = new Stage();
             stage.setScene(scene);
@@ -138,6 +142,20 @@ class TerminalTabHeaderUiTest {
     }
 
     @Test
+    void shellTitleSentDuringAnUntouchedEditIsNotFrozen() throws Exception {
+        fx(() -> { view().write("\033]0;user@host: ~/a\007"); return null; });
+        waitUntil("shell title shown", () -> header().getText().equals("user@host: ~/a"));
+
+        doubleClick(header());
+        fx(() -> { view().write("\033]0;user@host: /tmp\007"); return null; });
+        TimeUnit.MILLISECONDS.sleep(500); // let the title reach the header while the editor is open
+        press(KeyCode.ENTER);
+
+        waitUntil("new shell title shown", () -> header().getText().equals("user@host: /tmp"));
+        assertFalse(fx(() -> header().isRenamed()));
+    }
+
+    @Test
     void shellTitlesDoNotReplaceTheName() throws Exception {
         doubleClick(header());
         type("logs");
@@ -153,13 +171,7 @@ class TerminalTabHeaderUiTest {
         doubleClick(header());
         type("api");
 
-        Stage other = fx(() -> {
-            Stage window = new Stage();
-            window.setScene(new Scene(new StackPane(), 200, 100));
-            window.show();
-            window.requestFocus();
-            return window;
-        });
+        Stage other = showOtherWindow();
         waitUntil("window deactivated", () -> !stage.isFocused());
         assertTrue(fx(() -> header().getGraphic() != null), "switching windows ended the edit");
 
@@ -173,16 +185,57 @@ class TerminalTabHeaderUiTest {
     }
 
     @Test
-    void contextMenuResetsAndCloses() throws Exception {
+    void focusMovedWhileTheWindowIsInactiveConfirms() throws Exception {
         doubleClick(header());
-        type("build");
-        press(KeyCode.ENTER);
+        type("api");
+        Stage other = showOtherWindow();
+        try {
+            waitUntil("window deactivated", () -> !stage.isFocused());
+
+            fx(() -> { view().focusTerminal(); return null; });
+
+            waitUntil("edit confirmed", () -> header().getGraphic() == null);
+            assertEquals("api", fx(() -> header().getText()));
+        } finally {
+            fx(() -> { other.hide(); return null; });
+        }
+    }
+
+    @Test
+    void hidingThePanelDuringAnEditConfirmsIt() throws Exception {
+        doubleClick(header());
+        type("logs");
+
+        fx(() -> root.getChildren().remove(panel));
+        assertNull(fx(() -> header().getGraphic()), "the edit outlived the hidden panel");
+        assertEquals("logs", fx(() -> header().getText()));
+
+        fx(() -> root.getChildren().add(panel));
+        assertNull(fx(() -> header().getGraphic()));
+        assertEquals("logs", fx(() -> header().getText()));
+    }
+
+    @Test
+    void contextMenuRenamesResetsAndCloses() throws Exception {
+        ContextMenu menu = fx(() -> tab().getContextMenu());
         TerminalSession session = fx(this::session);
 
-        fx(() -> { menuItem("Reset name").fire(); return null; });
+        rightClick(header());
+        assertTrue(fx(() -> menuItem("Reset name").isDisable()), "Reset name enabled on a tab never renamed");
+        clickMenuItem(menu, "Rename…");
+        waitUntil("editing", () -> header().getGraphic() != null);
+        settle();
+        type("build");
+        press(KeyCode.ENTER);
+        assertEquals("build", fx(() -> header().getText()));
+
+        rightClick(header());
+        assertFalse(fx(() -> menuItem("Reset name").isDisable()), "Reset name disabled on a renamed tab");
+        clickMenuItem(menu, "Reset name");
         assertEquals("sh", fx(() -> header().getText()));
 
-        fx(() -> { menuItem("Close").fire(); return null; });
+        rightClick(header());
+        clickMenuItem(menu, "Close");
         assertTrue(fx(() -> tabPane().getTabs().isEmpty()));
         waitUntil("shell ended", session::isClosed);
     }
@@ -233,9 +286,44 @@ class TerminalTabHeaderUiTest {
             return null;
         });
         waitUntil("editing", () -> header().getGraphic() != null);
-        // Keys sent by the Robot right after a text field gets the focus are often lost (plain JavaFX on GTK/Xvfb
-        // too: no app bug, a person does not type that fast): let the field settle first.
+        settle();
+    }
+
+    /**
+     * Keys sent by the Robot right after a text field gets the focus are often lost (plain JavaFX on GTK/Xvfb too: no
+     * app bug, a person does not type that fast): let the field settle first.
+     */
+    private static void settle() throws InterruptedException {
         TimeUnit.MILLISECONDS.sleep(300);
+    }
+
+    private void rightClick(Node node) throws Exception {
+        Point2D center = fx(() -> center(node));
+        fx(() -> {
+            robot.mouseMove(center);
+            robot.mouseClick(MouseButton.SECONDARY);
+            return null;
+        });
+        waitUntil("context menu shown", () -> tab().getContextMenu().isShowing());
+    }
+
+    /** Clicks a menu entry as a person does (its node exists while the menu is shown). */
+    private void clickMenuItem(ContextMenu menu, String text) throws Exception {
+        click(fx(() -> menu.getItems().stream()
+                .filter(item -> text.equals(item.getText()))
+                .findFirst().orElseThrow()
+                .getStyleableNode()));
+        waitUntil("context menu hidden", () -> !menu.isShowing());
+    }
+
+    private static Stage showOtherWindow() throws Exception {
+        return fx(() -> {
+            Stage window = new Stage();
+            window.setScene(new Scene(new StackPane(), 200, 100));
+            window.show();
+            window.requestFocus();
+            return window;
+        });
     }
 
     private void click(Node node) throws Exception {

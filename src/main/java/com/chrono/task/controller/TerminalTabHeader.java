@@ -1,6 +1,7 @@
 package com.chrono.task.controller;
 
 import javafx.application.Platform;
+import javafx.scene.Scene;
 import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -8,13 +9,15 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
+import javafx.util.Subscription;
 
 /**
  * Header of a terminal tab, set as the tab's graphic: shows its {@link TerminalTabTitle} and renames it inline.
  * <p>
  * A double-click (or {@link #startEditing()}) puts a text field in place of the text: Enter confirms, Escape
- * cancels, moving the focus elsewhere in the window confirms (switching to another window does not). A blank name
- * resets the tab to its automatic title; confirming the displayed title unchanged changes nothing.
+ * cancels, moving the focus elsewhere in the window confirms (switching to another window does not), and so does the
+ * header leaving its scene (panel hidden, tab closed). A blank name resets the tab to its automatic title; an
+ * untouched name changes nothing (see {@link TerminalTabTitle#applyEdit}).
  * <p>
  * It is a {@link Label} on purpose: the tab pane's overflow menu copies the text of a label graphic (and of no
  * other node), so the tab keeps its name there.
@@ -31,6 +34,10 @@ final class TerminalTabHeader extends Label {
     private final Tooltip tooltip = new Tooltip();
     /** Name editor, {@code null} when not editing. */
     private TextField editor;
+    /** Title displayed when the edit began: confirming it untouched changes nothing. */
+    private String originalTitle;
+    /** While editing: ends the edit when the focus moves elsewhere in the window or the header leaves its scene. */
+    private Subscription editEnders = Subscription.EMPTY;
 
     TerminalTabHeader(String initialTitle, Runnable onEditDone) {
         this.title = new TerminalTabTitle(initialTitle);
@@ -61,12 +68,14 @@ final class TerminalTabHeader extends Label {
     }
 
     void startEditing() {
-        if (editor != null) {
+        Scene scene = getScene();
+        if (editor != null || scene == null) {
             return;
         }
-        editor = new TextField(title.displayed());
+        originalTitle = title.displayed();
+        editor = new TextField(originalTitle);
         editor.getStyleClass().add("terminal-tab-title-editor");
-        editor.setPrefColumnCount(Math.clamp(editor.getText().length(), MIN_EDITOR_COLUMNS, MAX_EDITOR_COLUMNS));
+        editor.setPrefColumnCount(Math.clamp(originalTitle.length(), MIN_EDITOR_COLUMNS, MAX_EDITOR_COLUMNS));
         editor.setOnAction(_ -> finishEditing(true));
         // A filter: the text field would otherwise let Escape bubble up.
         editor.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
@@ -75,18 +84,15 @@ final class TerminalTabHeader extends Label {
                 finishEditing(false);
             }
         });
-        TextField field = editor;
-        field.focusedProperty().addListener((_, _, focused) -> {
-            // A node also loses the focus when its window is deactivated (Alt+Tab): the edit then goes on.
-            if (!focused && editor == field && isWindowFocused()) {
-                stopEditing(true);
-            }
-        });
 
         setGraphic(editor);
         setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
         editor.requestFocus();
         editor.selectAll();
+        // Any other focus owner in the scene confirms the edit. Not Node.focused: it also turns false when the window
+        // is deactivated (Alt+Tab), where the edit goes on. Leaving the scene (panel hidden, tab closed) confirms too.
+        editEnders = scene.focusOwnerProperty().subscribe((_, _) -> stopEditing(true))
+                .and(sceneProperty().subscribe((_, _) -> stopEditing(true)));
     }
 
     /**
@@ -102,18 +108,19 @@ final class TerminalTabHeader extends Label {
     }
 
     private void stopEditing(boolean commit) {
+        if (editor == null) {
+            return;
+        }
+        editEnders.unsubscribe(); // first: the changes below must not end the edit a second time
+        editEnders = Subscription.EMPTY;
         TextField field = editor;
-        editor = null; // first: removing the focused field below triggers its focus listener
+        editor = null;
         if (commit) {
-            title.rename(field.getText());
+            title.applyEdit(originalTitle, field.getText());
         }
         setGraphic(null);
         setContentDisplay(ContentDisplay.TEXT_ONLY);
         refresh();
-    }
-
-    private boolean isWindowFocused() {
-        return getScene() != null && getScene().getWindow() != null && getScene().getWindow().isFocused();
     }
 
     private void refresh() {

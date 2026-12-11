@@ -84,7 +84,6 @@ class TerminalTabTitleTest {
     @Test
     void testTooltipNotRepeatedWhenNameEqualsShellTitle() {
         TerminalTabTitle title = new TerminalTabTitle("bash");
-        title.rename("build");
 
         title.rename("bash");
 
@@ -93,11 +92,11 @@ class TerminalTabTitleTest {
     }
 
     @Test
-    void testConfirmingTheDisplayedTitleDoesNotFreezeIt() {
+    void testUntouchedEditDoesNotFreezeTheShellTitle() {
         TerminalTabTitle title = new TerminalTabTitle("bash");
         title.setAutomatic("user@host: ~/a");
 
-        title.rename(" user@host: ~/a ");
+        title.applyEdit(title.displayed(), "user@host: ~/a");
         title.setAutomatic("user@host: /tmp");
 
         assertFalse(title.isCustom());
@@ -105,13 +104,47 @@ class TerminalTabTitleTest {
     }
 
     @Test
-    void testConfirmingTheCustomNameKeepsIt() {
+    void testUntouchedEditIgnoresAShellTitleSentDuringTheEdit() {
         TerminalTabTitle title = new TerminalTabTitle("bash");
-        title.rename("build");
+        title.setAutomatic("user@host: ~/a");
+        String original = title.displayed();
 
-        title.rename("build");
+        title.setAutomatic("user@host: /tmp"); // while the editor is open
+        title.applyEdit(original, " user@host: ~/a ");
+
+        assertFalse(title.isCustom());
+        assertEquals("user@host: /tmp", title.displayed());
+    }
+
+    @Test
+    void testEditedNameRenames() {
+        TerminalTabTitle title = new TerminalTabTitle("bash");
+
+        title.applyEdit("bash", "build");
 
         assertTrue(title.isCustom());
         assertEquals("build", title.displayed());
+    }
+
+    @Test
+    void testUntouchedEditKeepsTheCustomName() {
+        TerminalTabTitle title = new TerminalTabTitle("bash");
+        title.rename("build");
+
+        title.applyEdit("build", "build");
+
+        assertTrue(title.isCustom());
+        assertEquals("build", title.displayed());
+    }
+
+    @Test
+    void testEmptiedEditResets() {
+        TerminalTabTitle title = new TerminalTabTitle("bash");
+        title.rename("build");
+
+        title.applyEdit("build", "");
+
+        assertFalse(title.isCustom());
+        assertEquals("bash", title.displayed());
     }
 }

@@ -24,15 +24,19 @@ final class TerminalTabTitle {
         }
     }
 
-    /**
-     * Renames the tab. A blank name resets it to the automatic title. The title already displayed changes nothing:
-     * confirming the editor untouched must not freeze the shell's current title as a custom name.
-     */
+    /** Renames the tab. A blank name resets it to the automatic title. */
     void rename(String name) {
-        if (name == null || name.isBlank()) {
-            custom = null;
-        } else if (!name.strip().equals(displayed())) {
-            custom = name.strip();
+        custom = name == null || name.isBlank() ? null : name.strip();
+    }
+
+    /**
+     * Applies an inline edit that started from {@code original}, the title displayed when it began. An untouched
+     * name changes nothing, even if the shell sent a new title meanwhile: confirming must not freeze a shell title
+     * as a custom name. Anything else is a {@link #rename(String)}.
+     */
+    void applyEdit(String original, String edited) {
+        if (edited == null || !edited.strip().equals(original.strip())) {
+            rename(edited);
         }
     }
 
